@@ -3064,8 +3064,9 @@ struct World
 
 // Box3D reads the clock around every stage of a step and every time-of-impact sweep, for its profile and a stall log.
 // In WebAssembly each read crosses into JavaScript: 1 241 reads a step on 360 bodies, 5 % to 15 % of the step. The
-// single-threaded flavours link with --wrap=clock_gettime and --wrap=emscripten_get_now (scripts/build.sh), so the clock reads zero until asked for.
-// Without the timers World.getProfile is all zeros and the stall log stays silent; results do not depend on them.
+// single-threaded flavours link with --wrap=clock_gettime and --wrap=emscripten_get_now (scripts/build.sh), so the clock reads
+// zero until asked for. Without the timers World.getProfile is all zeros and the stall log stays silent; results do not depend on
+// them.
 #ifdef __EMSCRIPTEN_PTHREADS__
 static void enableStepTimers( bool )
 {
