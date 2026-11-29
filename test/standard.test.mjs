@@ -391,20 +391,35 @@ test('destroying bodies and shapes invalidates them', () => {
   world.delete();
 });
 
-test('motion locks restrict movement', () => {
+test('fixedRotation keeps a body from turning', () => {
   const world = new b3.World({ gravity: { x: 0, y: -10, z: 0 } });
-
-  const body = world.createBody({
-    type: 'dynamic',
-    position: { x: 0, y: 3, z: 0 },
-    motionLocks: { linearY: true },
-  });
-  body.createSphere({ radius: 0.5, density: 1 });
-
+  const body = world.createBody({ type: 'dynamic', position: { x: 0, y: 3, z: 0 }, fixedRotation: true, angularVelocity: { x: 1, y: 2, z: 3 } });
+  body.createBox({ halfExtents: { x: 0.5, y: 0.5, z: 0.5 }, density: 1 });
+  assert.equal(body.isFixedRotation(), true);
   stepSeconds(world, 1);
+  const q = body.getRotation();
+  assert.deepEqual([q.x, q.y, q.z, q.w], [0, 0, 0, 1]);
+  body.setFixedRotation(false);
+  assert.equal(body.isFixedRotation(), false);
+  world.destroy();
+  world.delete();
+});
 
-  assert.ok(Math.abs(body.getPosition().y - 3) < 1e-3, 'linearY lock should prevent falling');
-
+test('a motion lock joint to a static body restricts movement', () => {
+  const world = new b3.World({ gravity: { x: 0, y: -10, z: 0 } });
+  const anchor = world.createBody({ type: 'static' });
+  const body = world.createBody({ type: 'dynamic', position: { x: 0, y: 3, z: 0 } });
+  body.createSphere({ radius: 0.5, density: 1 });
+  const joint = world.createMotionLockJoint(anchor, body, { localFrameA: { position: { x: 0, y: 3, z: 0 } }, lockLinearY: true });
+  assert.equal(joint.getType(), 'motionLock');
+  assert.equal(joint.isLinearLockEnabled(1), true);
+  assert.equal(joint.isLinearLockEnabled(0), false);
+  stepSeconds(world, 1);
+  assert.ok(Math.abs(body.getPosition().y - 3) < 1e-3, 'the lock on y keeps the body from falling');
+  joint.enableLinearLock(1, false);
+  body.setAwake(true);
+  stepSeconds(world, 1);
+  assert.ok(body.getPosition().y < 2, 'without the lock it falls');
   world.destroy();
   world.delete();
 });

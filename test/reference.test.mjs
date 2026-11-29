@@ -113,7 +113,7 @@ function scenario(b3, seed, wide = false) {
       type, position: { x: real(-6, 6), y: real(0.5, 6), z: real(-6, 6) }, rotation: quat(), linearVelocity: vec(-3, 3),
       angularVelocity: vec(-2, 2), linearDamping: num(0, 1), angularDamping: num(0, 1), gravityScale: num(0, 2),
       sleepThreshold: num(0.01, 0.2), enableSleep: flag(), isAwake: flag(), isBullet: flag(), isEnabled: chance(0.9) ? undefined : flag(),
-      allowFastRotation: flag(), motionLocks: chance(0.8) ? undefined : { linearX: flag(), angularY: flag(), angularZ: flag() },
+      allowFastRotation: flag(), fixedRotation: chance(0.8) ? undefined : flag(),
       ...chance(0.3) ? { userData: Math.floor(real(1, 1000)) } : {}, ...chance(0.2) ? { name: `b${i}` } : {},
     });
     bodies.push(body);
@@ -188,7 +188,7 @@ function scenario(b3, seed, wide = false) {
     b => b.applyForce(vec(-20, 20), vec(-1, 1), chance(0.5)), b => b.applyForceToCenter(vec(-20, 20), true), b => b.applyTorque(vec(-5, 5), true),
     b => b.applyLinearImpulse(vec(-2, 2), vec(-1, 1), true), b => b.applyLinearImpulseToCenter(vec(-2, 2), chance(0.5)), b => b.applyAngularImpulse(vec(-1, 1), true),
     b => b.setLinearDamping(real(0, 1)), b => b.setAngularDamping(real(0, 1)), b => b.setGravityScale(real(0, 2)), b => b.setAwake(chance(0.5)),
-    b => b.setBullet(chance(0.5)), b => b.setMotionLocks({ linearY: flag(), angularX: flag() }), b => b.enableSleep(chance(0.5)),
+    b => b.setBullet(chance(0.5)), b => b.setFixedRotation(flag()), b => b.enableSleep(chance(0.5)),
   ];
   const shapeSetters = [
     s => s.setFriction(real(0, 1)), s => s.setRestitution(real(0, 0.8)), s => s.setDensity(real(0.2, 3), true),
@@ -223,7 +223,7 @@ function scenario(b3, seed, wide = false) {
       // A destroyed body (or a joint it took along) is not read: its memory is reused, what a read returns is undefined.
       rec(`body ${i}`, () => !b.isValid() ? 'destroyed' : ({
         valid: true, type: b.getType(), p: b.getPosition(), q: b.getRotation(), xf: b.getTransform(), v: b.getLinearVelocity(), w: b.getAngularVelocity(),
-        awake: b.isAwake(), mass: b.getMass(), com: b.getLocalCenterOfMass(), wcom: b.getWorldCenterOfMass(), aabb: b.computeAABB(), locks: b.getMotionLocks(),
+        awake: b.isAwake(), mass: b.getMass(), com: b.getLocalCenterOfMass(), wcom: b.getWorldCenterOfMass(), aabb: b.computeAABB(), fixed: b.isFixedRotation(),
         gs: b.getGravityScale(), ld: b.getLinearDamping(), ad: b.getAngularDamping(), bullet: b.isBullet(), shapes: b.getShapeCount(), ud: b.getUserData(), name: b.getName(),
         local: b.getLocalPoint({ x: 1, y: 2, z: 3 }), world: b.getWorldPoint({ x: 1, y: 2, z: 3 }),
       }));

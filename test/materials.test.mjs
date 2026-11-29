@@ -25,9 +25,11 @@ function slope({ plate = 0.8, box = 0.8, rule, write }) {
   return slid;
 }
 
-test('a friction written on a contact at rest does not reach it until refreshContacts', () => {
+// Before Box3D 042be585 a contact at rest was recycled with its old material until refreshContacts; since its contact
+// recycling fix (#215) the written friction reaches the contact either way.
+test('a friction written on a contact at rest reaches it, with refreshContacts or without', () => {
   assert.ok(slope({}) < 0.02);
-  assert.ok(slope({ write: shape => shape.setFriction(0.05) }) < 0.02);
+  assert.ok(slope({ write: shape => shape.setFriction(0.05) }) > 0.5);
   assert.ok(slope({ write: (shape, body) => { shape.setFriction(0.05); body.refreshContacts(); } }) > 0.5);
 });
 
