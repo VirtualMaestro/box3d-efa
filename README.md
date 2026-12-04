@@ -139,8 +139,12 @@ const body = world.createBody({
   rotation: { x: 0, y: 0, z: 0, w: 1 },
   linearVelocity: { x: 0, y: 0, z: 0 },
   angularDamping: 0.05,
-  motionLocks: { angularX: true, angularZ: true },
+  fixedRotation: false,         // true locks every rotation axis
 });
+
+// Other locks are a joint (Box3D #236): linear axes one by one, or every rotation but about frame A's z.
+const ground = world.createBody({ type: 'static' });
+world.createMotionLockJoint(ground, body, { lockLinearZ: true, lockAngularXY: true });
 
 body.getPosition(); body.getRotation(); body.getTransform();
 body.setLinearVelocity(v); body.applyLinearImpulseToCenter(v, true);

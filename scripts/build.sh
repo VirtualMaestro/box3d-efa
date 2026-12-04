@@ -145,10 +145,10 @@ for FLAVOUR in $FLAVOURS; do
   esac
 
   # Box3D reads the clock around every stage and every time-of-impact sweep; in WebAssembly each read crosses into
-  # JavaScript. The glue's __wrap_clock_gettime skips it unless enableStepTimers(true) is called. Not on the threaded
+  # JavaScript (clock_gettime before Box3D 042be585, emscripten_get_now since). The glue's wrappers skip it unless enableStepTimers(true) is called. Not on the threaded
   # flavour: there libc may wait on the clock, and the gain is not measured.
   if [ "$FLAVOUR" != "deluxe" ]; then
-    EMCC_OPTS+=(-Wl,--wrap=clock_gettime)
+    EMCC_OPTS+=(-Wl,--wrap=clock_gettime -Wl,--wrap=emscripten_get_now)
   fi
 
   echo "==> emcc link ($FLAVOUR) -> dist/$BASENAME.mjs"

@@ -187,11 +187,7 @@ B3F void b3f_body_config( uint32_t b, double gravityScale, uint32_t lockAngular 
 {
 	b3BodyId id = b3f_bodies[b];
 	b3Body_SetGravityScale( id, (float)gravityScale );
-	b3MotionLocks locks = b3Body_GetMotionLocks( id );
-	locks.angularX = lockAngular != 0;
-	locks.angularY = lockAngular != 0;
-	locks.angularZ = lockAngular != 0;
-	b3Body_SetMotionLocks( id, locks );
+	b3Body_SetFixedRotation( id, lockAngular != 0 );
 }
 
 B3F void b3f_body_set_velocity( uint32_t b, double vx, double vy, double vz )

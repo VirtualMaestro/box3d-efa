@@ -954,6 +954,8 @@ struct Joint
 				return "distance";
 			case b3_filterJoint:
 				return "filter";
+			case b3_motionLockJoint:
+				return "motionLock";
 			case b3_motorJoint:
 				return "motor";
 			case b3_parallelJoint:
@@ -964,6 +966,8 @@ struct Joint
 				return "revolute";
 			case b3_sphericalJoint:
 				return "spherical";
+			case b3_tireJoint:
+				return "tire";
 			case b3_weldJoint:
 				return "weld";
 			case b3_wheelJoint:
@@ -1383,6 +1387,26 @@ struct FilterJoint : Joint
 {
 };
 
+struct MotionLockJoint : Joint
+{
+	void enableLinearLock( int axis, bool flag )
+	{
+		b3MotionLockJoint_EnableLinearLock( id, axis, flag );
+	}
+	bool isLinearLockEnabled( int axis ) const
+	{
+		return b3MotionLockJoint_IsLinearLockEnabled( id, axis );
+	}
+	void enableAngularLock( bool flag )
+	{
+		b3MotionLockJoint_EnableAngularLock( id, flag );
+	}
+	bool isAngularLockEnabled() const
+	{
+		return b3MotionLockJoint_IsAngularLockEnabled( id );
+	}
+};
+
 // Geometry cooked apart from any shape: createMesh and createHeightField take the result as `cooked`.
 static b3MeshData* cookMeshData( const val& opts )
 {
@@ -1738,29 +1762,16 @@ struct Body
 		b3Body_SetMassData( id, b3Body_GetMassData( id ) );
 	}
 
-	void setMotionLocks( val locks )
+	// Box3D #236 (2026-11-22) replaced the motion locks: every rotation is locked by this flag, the rest by a motion
+	// lock joint (World::createMotionLockJoint).
+	void setFixedRotation( bool flag )
 	{
-		b3MotionLocks ml = b3Body_GetMotionLocks( id );
-		ml.linearX = getBool( locks, "linearX", ml.linearX );
-		ml.linearY = getBool( locks, "linearY", ml.linearY );
-		ml.linearZ = getBool( locks, "linearZ", ml.linearZ );
-		ml.angularX = getBool( locks, "angularX", ml.angularX );
-		ml.angularY = getBool( locks, "angularY", ml.angularY );
-		ml.angularZ = getBool( locks, "angularZ", ml.angularZ );
-		b3Body_SetMotionLocks( id, ml );
+		b3Body_SetFixedRotation( id, flag );
 	}
 
-	val getMotionLocks() const
+	bool isFixedRotation() const
 	{
-		b3MotionLocks ml = b3Body_GetMotionLocks( id );
-		val o = val::object();
-		o.set( K( "linearX" ), ml.linearX );
-		o.set( K( "linearY" ), ml.linearY );
-		o.set( K( "linearZ" ), ml.linearZ );
-		o.set( K( "angularX" ), ml.angularX );
-		o.set( K( "angularY" ), ml.angularY );
-		o.set( K( "angularZ" ), ml.angularZ );
-		return o;
+		return b3Body_IsFixedRotation( id );
 	}
 
 	int getShapeCount() const
@@ -2108,16 +2119,7 @@ struct World
 			def.isEnabled = getBool( opts, "isEnabled", def.isEnabled );
 			def.allowFastRotation = getBool( opts, "allowFastRotation", def.allowFastRotation );
 			def.enableContactRecycling = getBool( opts, "enableContactRecycling", def.enableContactRecycling );
-			if ( hasKey( opts, "motionLocks" ) )
-			{
-				val locks = opts[K( "motionLocks" )];
-				def.motionLocks.linearX = getBool( locks, "linearX", false );
-				def.motionLocks.linearY = getBool( locks, "linearY", false );
-				def.motionLocks.linearZ = getBool( locks, "linearZ", false );
-				def.motionLocks.angularX = getBool( locks, "angularX", false );
-				def.motionLocks.angularY = getBool( locks, "angularY", false );
-				def.motionLocks.angularZ = getBool( locks, "angularZ", false );
-			}
+			def.fixedRotation = getBool( opts, "fixedRotation", def.fixedRotation );
 			if ( hasKey( opts, "userData" ) )
 			{
 				def.userData = (void*)(uintptr_t)opts[K( "userData" )].as<double>();
@@ -2288,6 +2290,20 @@ struct World
 		def.maxTorque = getFloat( opts, "maxTorque", def.maxTorque );
 		ParallelJoint joint;
 		joint.id = b3CreateParallelJoint( id, &def );
+		joint.stamp();
+		return joint;
+	}
+
+	MotionLockJoint createMotionLockJoint( const Body& a, const Body& b, val opts )
+	{
+		b3MotionLockJointDef def = b3DefaultMotionLockJointDef();
+		applyJointBase( &def.base, a, b, opts );
+		def.lockLinearX = getBool( opts, "lockLinearX", def.lockLinearX );
+		def.lockLinearY = getBool( opts, "lockLinearY", def.lockLinearY );
+		def.lockLinearZ = getBool( opts, "lockLinearZ", def.lockLinearZ );
+		def.lockAngularXY = getBool( opts, "lockAngularXY", def.lockAngularXY );
+		MotionLockJoint joint;
+		joint.id = b3CreateMotionLockJoint( id, &def );
 		joint.stamp();
 		return joint;
 	}
@@ -3048,8 +3064,9 @@ struct World
 
 // Box3D reads the clock around every stage of a step and every time-of-impact sweep, for its profile and a stall log.
 // In WebAssembly each read crosses into JavaScript: 1 241 reads a step on 360 bodies, 5 % to 15 % of the step. The
-// single-threaded flavours link with --wrap=clock_gettime (scripts/build.sh), so the clock reads zero until asked for.
-// Without the timers World.getProfile is all zeros and the stall log stays silent; results do not depend on them.
+// single-threaded flavours link with --wrap=clock_gettime and --wrap=emscripten_get_now (scripts/build.sh), so the clock reads
+// zero until asked for. Without the timers World.getProfile is all zeros and the stall log stays silent; results do not depend on
+// them.
 #ifdef __EMSCRIPTEN_PTHREADS__
 static void enableStepTimers( bool )
 {
@@ -3067,6 +3084,13 @@ extern "C" int __wrap_clock_gettime( clockid_t id, struct timespec* ts )
 	ts->tv_sec = 0;
 	ts->tv_nsec = 0;
 	return 0;
+}
+
+// Box3D since 042be585 reads its clock with emscripten_get_now (issue 165), not clock_gettime: wrapped the same way.
+extern "C" double __real_emscripten_get_now( void );
+extern "C" double __wrap_emscripten_get_now( void )
+{
+	return s_stepTimers ? __real_emscripten_get_now() : 0.0;
 }
 
 static void enableStepTimers( bool on )
@@ -3126,6 +3150,7 @@ EMSCRIPTEN_BINDINGS( box3d )
 		.function( "createWheelJoint", &World::createWheelJoint )
 		.function( "createParallelJoint", &World::createParallelJoint )
 		.function( "createFilterJoint", &World::createFilterJoint )
+		.function( "createMotionLockJoint", &World::createMotionLockJoint )
 		.function( "castRayClosest", &World::castRayClosest )
 		.function( "castRay", &World::castRay )
 		.function( "castShape", &World::castShape )
@@ -3193,8 +3218,8 @@ EMSCRIPTEN_BINDINGS( box3d )
 		.function( "setEnabled", &Guarded<&Body::setEnabled>::call )
 		.function( "isBullet", &Guarded<&Body::isBullet>::call )
 		.function( "setBullet", &Guarded<&Body::setBullet>::call )
-		.function( "setMotionLocks", &Guarded<&Body::setMotionLocks>::call )
-		.function( "getMotionLocks", &Guarded<&Body::getMotionLocks>::call )
+		.function( "setFixedRotation", &Guarded<&Body::setFixedRotation>::call )
+		.function( "isFixedRotation", &Guarded<&Body::isFixedRotation>::call )
 		.function( "getShapeCount", &Guarded<&Body::getShapeCount>::call )
 		.function( "computeAABB", &Guarded<&Body::computeAABB>::call )
 		.function( "createHeightField", &Guarded<&Body::createHeightField>::call )
@@ -3341,4 +3366,10 @@ EMSCRIPTEN_BINDINGS( box3d )
 		.function( "setMaxTorque", &Guarded<&ParallelJoint::setMaxTorque>::call );
 
 	class_<FilterJoint, base<Joint>>( "FilterJoint" );
+
+	class_<MotionLockJoint, base<Joint>>( "MotionLockJoint" )
+		.function( "enableLinearLock", &Guarded<&MotionLockJoint::enableLinearLock>::call )
+		.function( "isLinearLockEnabled", &Guarded<&MotionLockJoint::isLinearLockEnabled>::call )
+		.function( "enableAngularLock", &Guarded<&MotionLockJoint::enableAngularLock>::call )
+		.function( "isAngularLockEnabled", &Guarded<&MotionLockJoint::isAngularLockEnabled>::call );
 }
