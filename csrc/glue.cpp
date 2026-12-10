@@ -702,6 +702,11 @@ struct Shape
 		return id.index1;
 	}
 
+	int getGeneration() const
+	{
+		return id.generation;
+	}
+
 	void stamp()
 	{
 		worldGen = worldGenOf( id.world0 );
@@ -1028,6 +1033,11 @@ struct Joint
 	int getIndex() const
 	{
 		return id.index1;
+	}
+
+	int getGeneration() const
+	{
+		return id.generation;
 	}
 };
 
@@ -1779,6 +1789,45 @@ struct Body
 		return b3Body_GetShapeCount( id );
 	}
 
+	// The touches a change between steps ends at once (a destroy, a filter or type change, a joint that does not
+	// collide): Box3D writes their ends then, and a restored snapshot does not hold them, so a caller that restores reports
+	// them itself. At flatOut: the body's contact count, its touching contacts in its contact list's order (shape A's and
+	// shape B's index, then body A's and body B's index and generation), the visitor count, then the visitors of its
+	// sensor shapes in its shapes' order (body index and generation). Returns the touching contacts.
+	int readTouches() const
+	{
+		g_flatOut.clear();
+		int capacity = b3Body_GetContactCapacity( id );
+		std::vector<b3ContactData> data( capacity );
+		int n = b3Body_GetContactData( id, data.data(), capacity );
+		putU( (uint32_t)capacity );
+		for ( int i = 0; i < n; ++i )
+		{
+			putU( (uint32_t)data[i].shapeIdA.index1 );
+			putU( (uint32_t)data[i].shapeIdB.index1 );
+			putShapeBody( data[i].shapeIdA );
+			putShapeBody( data[i].shapeIdB );
+		}
+		size_t at = g_flatOut.size();
+		putU( 0 );
+		int count = b3Body_GetShapeCount( id ), visitors = 0;
+		std::vector<b3ShapeId> shapes( count );
+		b3Body_GetShapes( id, shapes.data(), count );
+		for ( b3ShapeId shape : shapes )
+		{
+			int room = b3Shape_GetSensorCapacity( shape );
+			std::vector<b3ShapeId> list( room );
+			int m = b3Shape_GetSensorData( shape, list.data(), room );
+			for ( int k = 0; k < m; ++k )
+			{
+				putShapeBody( list[k] );
+			}
+			visitors += m;
+		}
+		g_flatOut[at].u = (uint32_t)visitors;
+		return n;
+	}
+
 	val computeAABB() const
 	{
 		b3AABB aabb = b3Body_ComputeAABB( id );
@@ -2033,6 +2082,57 @@ struct World
 		body.id = { index, (uint16_t)( id.index1 - 1 ), (uint16_t)generation };
 		body.stamp();
 		return body;
+	}
+
+	Shape getShape( int index, int generation ) const
+	{
+		Shape shape;
+		shape.id = { index, (uint16_t)( id.index1 - 1 ), (uint16_t)generation };
+		shape.stamp();
+		return shape;
+	}
+
+	// The joint's wrapper of its own type, or null when the id names no joint (release builds check no id).
+	val getJoint( int index, int generation ) const
+	{
+		b3JointId joint = { index, (uint16_t)( id.index1 - 1 ), (uint16_t)generation };
+		if ( !b3Joint_IsValid( joint ) )
+		{
+			return val::null();
+		}
+		switch ( b3Joint_GetType( joint ) )
+		{
+			case b3_distanceJoint:
+				return typed<DistanceJoint>( joint );
+			case b3_revoluteJoint:
+				return typed<RevoluteJoint>( joint );
+			case b3_sphericalJoint:
+				return typed<SphericalJoint>( joint );
+			case b3_prismaticJoint:
+				return typed<PrismaticJoint>( joint );
+			case b3_weldJoint:
+				return typed<WeldJoint>( joint );
+			case b3_motorJoint:
+				return typed<MotorJoint>( joint );
+			case b3_wheelJoint:
+				return typed<WheelJoint>( joint );
+			case b3_parallelJoint:
+				return typed<ParallelJoint>( joint );
+			case b3_filterJoint:
+				return typed<FilterJoint>( joint );
+			case b3_motionLockJoint:
+				return typed<MotionLockJoint>( joint );
+			default:
+				return typed<Joint>( joint );
+		}
+	}
+
+	template <typename J> static val typed( b3JointId joint )
+	{
+		J j;
+		j.id = joint;
+		j.stamp();
+		return val( j );
 	}
 
 	void step( float timeStep, int subStepCount )
@@ -3132,6 +3232,8 @@ EMSCRIPTEN_BINDINGS( box3d )
 		.function( "save", &World::save )
 		.function( "restore", &World::restore )
 		.function( "getBody", &World::getBody )
+		.function( "getShape", &World::getShape )
+		.function( "getJoint", &World::getJoint )
 		.function( "step", &World::step )
 		.function( "getGravity", &World::getGravity )
 		.function( "setGravity", &World::setGravity )
@@ -3221,6 +3323,7 @@ EMSCRIPTEN_BINDINGS( box3d )
 		.function( "setFixedRotation", &Guarded<&Body::setFixedRotation>::call )
 		.function( "isFixedRotation", &Guarded<&Body::isFixedRotation>::call )
 		.function( "getShapeCount", &Guarded<&Body::getShapeCount>::call )
+		.function( "readTouches", &Guarded<&Body::readTouches>::call )
 		.function( "computeAABB", &Guarded<&Body::computeAABB>::call )
 		.function( "createHeightField", &Guarded<&Body::createHeightField>::call )
 		.function( "createSphere", &Guarded<&Body::createSphere>::call )
@@ -3231,6 +3334,7 @@ EMSCRIPTEN_BINDINGS( box3d )
 
 	class_<Shape>( "Shape" )
 		.function( "getIndex", &Shape::getIndex )
+		.function( "getGeneration", &Shape::getGeneration )
 		.function( "isValid", &Shape::isValid )
 		.function( "destroy", &Shape::destroy )
 		.function( "getType", &Guarded<&Shape::getType>::call )
@@ -3267,7 +3371,8 @@ EMSCRIPTEN_BINDINGS( box3d )
 		.function( "getConstraintTorque", &Guarded<&Joint::getConstraintTorque>::call )
 		.function( "setForceThreshold", &Guarded<&Joint::setForceThreshold>::call )
 		.function( "setTorqueThreshold", &Guarded<&Joint::setTorqueThreshold>::call )
-		.function( "getIndex", &Joint::getIndex );
+		.function( "getIndex", &Joint::getIndex )
+		.function( "getGeneration", &Joint::getGeneration );
 
 	class_<DistanceJoint, base<Joint>>( "DistanceJoint" )
 		.function( "setLength", &Guarded<&DistanceJoint::setLength>::call )
