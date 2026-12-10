@@ -2127,6 +2127,33 @@ struct World
 		}
 	}
 
+	// `count` ids checked in one call, 3 words each at flatIn: kind (0 body, 1 shape, 2 joint), index, generation.
+	// Returns the first record that names nothing live in this world (or has an unknown kind), count when all do, -1
+	// for a count past the input. No handle is made: a caller that restores checks every id it keeps at once.
+	int checkIds( int count ) const
+	{
+		// Divided, not multiplied: 3 * count wraps for a count near 2^32 / 3.
+		if ( count < 0 || (size_t)count > g_flatIn.size() / 3 )
+		{
+			return -1;
+		}
+		uint16_t world0 = (uint16_t)( id.index1 - 1 );
+		for ( int i = 0; i < count; ++i )
+		{
+			const FlatWord* r = g_flatIn.data() + 3 * i;
+			int32_t index = (int32_t)r[1].u;
+			uint16_t generation = (uint16_t)r[2].u;
+			bool live = r[2].u <= UINT16_MAX && ( ( r[0].u == 0 && b3Body_IsValid( { index, world0, generation } ) ) ||
+												  ( r[0].u == 1 && b3Shape_IsValid( { index, world0, generation } ) ) ||
+												  ( r[0].u == 2 && b3Joint_IsValid( { index, world0, generation } ) ) );
+			if ( !live )
+			{
+				return i;
+			}
+		}
+		return count;
+	}
+
 	template <typename J> static val typed( b3JointId joint )
 	{
 		J j;
@@ -3234,6 +3261,7 @@ EMSCRIPTEN_BINDINGS( box3d )
 		.function( "getBody", &World::getBody )
 		.function( "getShape", &World::getShape )
 		.function( "getJoint", &World::getJoint )
+		.function( "checkIds", &World::checkIds )
 		.function( "step", &World::step )
 		.function( "getGravity", &World::getGravity )
 		.function( "setGravity", &World::setGravity )

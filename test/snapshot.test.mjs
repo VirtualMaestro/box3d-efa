@@ -75,6 +75,44 @@ test('getShape and getJoint: the handles by id work after a restore, the joint o
   world.destroy();
 });
 
+// checkIds at flatIn: 3 words a record (kind 0 body, 1 shape, 2 joint; index; generation).
+const check = (world, records) => {
+  const at = b3.flatIn(3 * records.length) >> 2;
+  b3.HEAPU32.set(records.flat(), at);
+  return world.checkIds(records.length);
+};
+
+test('checkIds: every id of a restored world checked in one call, the first that names nothing returned', () => {
+  const world = new b3.World({ gravity: { x: 0, y: -10, z: 0 } });
+  const ground = world.createBody({ type: 'static', position: { x: 0, y: -0.5, z: 0 } });
+  ground.createBox({ halfExtents: { x: 10, y: 0.5, z: 10 } });
+  const a = world.createBody({ type: 'dynamic', position: { x: 0, y: 2, z: 0 } }), b = world.createBody({ type: 'dynamic', position: { x: 1.5, y: 2, z: 0 } });
+  const shape = a.createSphere({ radius: 0.5 });
+  const hinge = world.createRevoluteJoint(a, b, { enableLimit: true, lowerAngle: -0.5, upperAngle: 0.5 });
+  const lock = world.createMotionLockJoint(ground, b, { lockAngularXY: true });
+  world.step(DT, SUBSTEPS);
+  const good = [[0, a.getIndex(), a.getGeneration()], [0, ground.getIndex(), ground.getGeneration()], [1, shape.getIndex(), shape.getGeneration()], [2, hinge.getIndex(), hinge.getGeneration()], [2, lock.getIndex(), lock.getGeneration()]];
+  const saved = world.save();
+  assert.equal(world.restore(saved), true);
+  assert.equal(check(world, good), good.length);
+  assert.equal(check(world, []), 0);
+  // An old generation, an index past the arrays, a generation past 16 bits, a kind that is not one, an id of another kind's slot.
+  for (const [k, bad] of [[2, [1, shape.getIndex(), shape.getGeneration() + 1]], [1, [0, 9999, 0]], [3, [2, hinge.getIndex(), hinge.getGeneration() + 0x10000]], [0, [3, a.getIndex(), a.getGeneration()]], [4, [2, 9999, lock.getGeneration()]]]) {
+    const records = good.map(r => [...r]);
+    records[k] = bad;
+    assert.equal(check(world, records), k);
+  }
+  assert.equal(world.checkIds(-1), -1);
+  assert.equal(world.checkIds(0x7fffffff), -1);
+  // A body destroyed after the restore: its id no longer checks.
+  const gone = world.getBody(a.getIndex(), a.getGeneration());
+  gone.destroy();
+  gone.delete();
+  assert.equal(check(world, good), 0);
+  for (const x of [shape, hinge, lock, a, b, ground]) x.delete();
+  world.destroy();
+});
+
 // 12 words an event at flatOut: kind, body A's index and generation (or UINT32_MAX and a destroyed shape's index), body B's.
 const events = world => {
   const n = world.readContacts(), at = b3.flatOut() >> 2, u = b3.HEAPU32, rows = [];
